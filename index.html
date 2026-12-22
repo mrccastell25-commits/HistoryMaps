@@ -1,0 +1,649 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Globo 3D - História do Mundo x Brasil em Paralelo</title>
+  <script src="https://unpkg.com/globe.gl"></script>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; }
+    body { background: #030712; color: #f8fafc; overflow: hidden; height: 100vh; width: 100vw; }
+    #globeViz { position: absolute; inset: 0; width: 100%; height: 100%; }
+
+    /* Painel Lateral Esquerdo */
+    .sidebar {
+      position: absolute; top: 18px; left: 18px; bottom: 168px; width: 365px;
+      background: rgba(10, 15, 30, 0.82); backdrop-filter: blur(14px);
+      border: 1px solid rgba(255, 255, 255, 0.12); border-radius: 16px;
+      display: flex; flex-direction: column; padding: 16px; z-index: 10;
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.65);
+    }
+    .sidebar h2 { font-size: 1.25rem; font-weight: 700; color: #f8fafc; display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
+    .subtitle { font-size: 0.8rem; color: #94a3b8; margin-bottom: 10px; line-height: 1.35; }
+
+    /* Busca e Filtros de Continente */
+    .search-input {
+      width: 100%; padding: 8px 12px; border-radius: 8px; border: 1px solid rgba(255,255,255,0.15);
+      background: rgba(15, 23, 42, 0.85); color: #f8fafc; font-size: 0.83rem; margin-bottom: 9px; outline: none;
+    }
+    .search-input:focus { border-color: #38bdf8; }
+
+    .filters { display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 9px; }
+    .filter-btn {
+      background: rgba(30, 41, 59, 0.8); color: #cbd5e1; border: 1px solid rgba(255,255,255,0.1);
+      padding: 4px 8px; border-radius: 20px; font-size: 0.72rem; cursor: pointer; transition: 0.2s;
+    }
+    .filter-btn:hover { background: rgba(51, 65, 85, 0.9); color: #fff; }
+    .filter-btn.active { background: #38bdf8; color: #0f172a; font-weight: 700; border-color: #38bdf8; }
+    .filter-btn.br-filter.active { background: #22c55e; color: #052e16; border-color: #22c55e; }
+
+    /* Lista de Eventos */
+    .event-list {
+      flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; padding-right: 4px;
+    }
+    .event-list::-webkit-scrollbar { width: 5px; }
+    .event-list::-webkit-scrollbar-thumb { background: rgba(148, 163, 184, 0.3); border-radius: 10px; }
+
+    .event-item {
+      background: rgba(30, 41, 59, 0.55); border: 1px solid rgba(255,255,255,0.07);
+      padding: 8px 11px; border-radius: 10px; cursor: pointer; transition: all 0.18s;
+      border-left: 3px solid #38bdf8;
+    }
+    .event-item.is-brazil { border-left-color: #22c55e; }
+    .event-item:hover { background: rgba(51, 65, 85, 0.85); }
+    .event-item.selected { background: rgba(14, 116, 144, 0.52); border-color: #38bdf8; box-shadow: 0 0 12px rgba(56, 189, 248, 0.25); }
+    .event-item.is-brazil.selected { background: rgba(20, 83, 45, 0.65); border-color: #22c55e; box-shadow: 0 0 12px rgba(34, 197, 94, 0.25); }
+
+    .event-era { font-size: 0.67rem; text-transform: uppercase; letter-spacing: 0.05em; color: #38bdf8; font-weight: 700; margin-bottom: 2px; }
+    .event-item.is-brazil .event-era { color: #4ade80; }
+    .event-title { font-size: 0.84rem; font-weight: 600; color: #f1f5f9; }
+    .event-meta { font-size: 0.72rem; color: #94a3b8; margin-top: 2px; }
+
+    /* Rodapé de Zoom */
+    .zoom-bar {
+      margin-top: 8px; padding-top: 7px; border-top: 1px solid rgba(255,255,255,0.1);
+      display: flex; justify-content: space-between; font-size: 0.74rem; color: #94a3b8;
+    }
+    .zoom-bar span strong { color: #38bdf8; }
+
+    /* Cartão de Detalhes (Wikipédia + Foto) */
+    .detail-card {
+      position: absolute; top: 18px; right: 18px; width: 375px; max-height: calc(100vh - 186px);
+      background: rgba(10, 15, 30, 0.88); backdrop-filter: blur(16px);
+      border: 1px solid rgba(56, 189, 248, 0.35); border-radius: 16px;
+      padding: 16px; z-index: 15; display: none; flex-direction: column;
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.75); overflow-y: auto;
+    }
+    .detail-card.visible { display: flex; }
+    .detail-card.brazil-mode { border-color: rgba(34, 197, 94, 0.5); }
+    .close-btn {
+      position: absolute; top: 12px; right: 14px; background: rgba(255,255,255,0.12);
+      border: none; color: #fff; width: 28px; height: 28px; border-radius: 50%;
+      cursor: pointer; font-size: 1rem; display: flex; align-items: center; justify-content: center;
+    }
+    .close-btn:hover { background: rgba(239, 68, 68, 0.75); }
+    .detail-img {
+      width: 100%; height: 170px; object-fit: cover; border-radius: 10px;
+      margin-bottom: 10px; background: #1e293b; border: 1px solid rgba(255,255,255,0.1);
+    }
+    .detail-badge {
+      display: inline-block; background: rgba(56, 189, 248, 0.18); color: #38bdf8;
+      font-size: 0.71rem; font-weight: 700; padding: 3px 9px; border-radius: 12px; margin-bottom: 7px; width: fit-content;
+    }
+    .detail-card.brazil-mode .detail-badge { background: rgba(34, 197, 94, 0.2); color: #4ade80; }
+    .detail-title { font-size: 1.08rem; font-weight: 700; color: #fff; margin-bottom: 5px; line-height: 1.3; }
+    .detail-coords { font-size: 0.74rem; color: #94a3b8; margin-bottom: 8px; }
+    .detail-desc { font-size: 0.84rem; color: #e2e8f0; line-height: 1.48; margin-bottom: 10px; }
+    .wiki-box {
+      background: rgba(30, 41, 59, 0.65); border-left: 3px solid #38bdf8;
+      padding: 9px 11px; border-radius: 8px; font-size: 0.8rem; color: #cbd5e1; line-height: 1.45;
+    }
+    .detail-card.brazil-mode .wiki-box { border-left-color: #22c55e; }
+    .wiki-link {
+      display: inline-block; margin-top: 9px; color: #38bdf8; text-decoration: none; font-weight: 600; font-size: 0.82rem;
+    }
+    .detail-card.brazil-mode .wiki-link { color: #4ade80; }
+    .wiki-link:hover { text-decoration: underline; }
+
+    /* LINHA DO TEMPO DUPLA SINCRONIZADA (MUNDO + BRASIL) */
+    .timeline-dock {
+      position: absolute; bottom: 18px; left: 18px; right: 18px; height: 136px;
+      background: rgba(10, 15, 30, 0.88); backdrop-filter: blur(16px);
+      border: 1px solid rgba(56, 189, 248, 0.28); border-radius: 16px;
+      padding: 10px 18px; z-index: 12; display: flex; flex-direction: column; justify-content: space-between;
+      box-shadow: 0 15px 40px rgba(0, 0, 0, 0.75);
+    }
+    .timeline-top-bar {
+      display: flex; justify-content: space-between; align-items: center; gap: 12px;
+    }
+    .timeline-controls { display: flex; align-items: center; gap: 6px; }
+    .tl-btn {
+      background: rgba(30, 41, 59, 0.9); color: #f8fafc; border: 1px solid rgba(255,255,255,0.14);
+      padding: 4px 10px; border-radius: 8px; font-size: 0.76rem; font-weight: 600; cursor: pointer; transition: 0.18s;
+    }
+    .tl-btn:hover { background: #38bdf8; color: #0f172a; border-color: #38bdf8; }
+    .tl-btn.playing { background: #facc15; color: #0f172a; border-color: #facc15; }
+
+    .year-display-pill {
+      background: rgba(15, 23, 42, 0.95); border: 1px solid rgba(255,255,255,0.15);
+      padding: 3px 14px; border-radius: 999px; font-size: 0.86rem; font-weight: 700; color: #facc15;
+      letter-spacing: 0.03em;
+    }
+
+    /* Trilhas paralelas */
+    .tracks-container { display: flex; flex-direction: column; gap: 7px; }
+    .track-row { display: flex; align-items: center; gap: 12px; }
+    .track-label {
+      width: 92px; font-size: 0.75rem; font-weight: 700; display: flex; align-items: center; gap: 5px;
+      white-space: nowrap;
+    }
+    .track-label.world-lbl { color: #38bdf8; }
+    .track-label.brazil-lbl { color: #4ade80; }
+
+    .track-slider-box { flex: 1; display: flex; align-items: center; position: relative; }
+    .track-event-preview {
+      width: 340px; font-size: 0.78rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+      background: rgba(30, 41, 59, 0.7); padding: 4px 10px; border-radius: 8px;
+      border: 1px solid rgba(255,255,255,0.08); cursor: pointer; transition: 0.18s;
+    }
+    .track-event-preview:hover { border-color: rgba(255,255,255,0.3); background: rgba(51, 65, 85, 0.9); }
+    .track-event-preview.world-prev strong { color: #38bdf8; }
+    .track-event-preview.brazil-prev strong { color: #4ade80; }
+
+    /* Sliders Customizados */
+    input[type="range"].dual-slider {
+      -webkit-appearance: none; appearance: none; width: 100%; height: 6px;
+      background: rgba(51, 65, 85, 0.9); border-radius: 999px; outline: none; cursor: pointer;
+    }
+    input[type="range"]#worldSlider::-webkit-slider-thumb {
+      -webkit-appearance: none; appearance: none; width: 17px; height: 17px;
+      border-radius: 50%; background: #38bdf8; border: 2px solid #fff;
+      box-shadow: 0 0 10px rgba(56, 189, 248, 0.9); cursor: grab; transition: transform 0.15s;
+    }
+    input[type="range"]#worldSlider::-webkit-slider-thumb:hover { transform: scale(1.2); }
+
+    input[type="range"]#brazilSlider::-webkit-slider-thumb {
+      -webkit-appearance: none; appearance: none; width: 17px; height: 17px;
+      border-radius: 50%; background: #22c55e; border: 2px solid #fff;
+      box-shadow: 0 0 10px rgba(34, 197, 94, 0.9); cursor: grab; transition: transform 0.15s;
+    }
+    input[type="range"]#brazilSlider::-webkit-slider-thumb:hover { transform: scale(1.2); }
+
+    @media (max-width: 960px) {
+      .sidebar { width: calc(100% - 24px); height: 30vh; top: auto; bottom: 162px; left: 12px; }
+      .detail-card { width: calc(100% - 24px); left: 12px; right: 12px; top: 12px; max-height: 40vh; }
+      .timeline-dock { left: 12px; right: 12px; bottom: 12px; padding: 8px 12px; height: 142px; }
+      .track-event-preview { width: 190px; font-size: 0.72rem; }
+      .track-label { width: 72px; font-size: 0.7rem; }
+    }
+  </style>
+</head>
+<body>
+
+  <div id="globeViz"></div>
+
+  <!-- Painel Lateral -->
+  <aside class="sidebar">
+    <h2>🌍 Globo História: Mundo & Brasil</h2>
+    <p class="subtitle">Compare eventos globais (azul) e do Brasil (verde) caminhando juntos na linha do tempo:</p>
+
+    <input type="text" id="searchInput" class="search-input" placeholder="Buscar evento, ano, período ou local..." />
+
+    <div class="filters" id="continentFilters">
+      <button class="filter-btn active" data-filter="Todos">Todos</button>
+      <button class="filter-btn br-filter" data-filter="Brasil">🇧🇷 Só Brasil</button>
+      <button class="filter-btn" data-filter="América do Norte">Am. Norte</button>
+      <button class="filter-btn" data-filter="América do Sul">Am. Sul</button>
+      <button class="filter-btn" data-filter="Europa">Europa</button>
+      <button class="filter-btn" data-filter="África">África</button>
+      <button class="filter-btn" data-filter="Ásia">Ásia</button>
+      <button class="filter-btn" data-filter="Oceania">Oceania</button>
+    </div>
+
+    <div class="event-list" id="eventList"></div>
+
+    <div class="zoom-bar">
+      <span>Nível de Zoom Atual: <strong id="zoomLevel">2.2</strong></span>
+      <span>Zoom Máx. (Satélite): <strong>16</strong></span>
+    </div>
+  </aside>
+
+  <!-- Cartão Flutuante com Foto e Dados Públicos da Wikipédia PT -->
+  <section class="detail-card" id="detailCard">
+    <button class="close-btn" id="closeDetail" title="Fechar">✕</button>
+    <img id="detailImg" class="detail-img" src="" alt="Imagem histórica" style="display:none;" />
+    <span class="detail-badge" id="detailBadge">Período</span>
+    <h3 class="detail-title" id="detailTitle">Título do Evento</h3>
+    <div class="detail-coords" id="detailCoords">Lat: 0.00 | Lon: 0.00</div>
+    <p class="detail-desc" id="detailDesc"></p>
+    <div class="wiki-box" id="wikiContent">Buscando dados públicos na Wikipédia em português...</div>
+    <a id="wikiLink" class="wiki-link" href="#" target="_blank" rel="noopener" style="display:none;">Ler artigo completo na Wikipédia ↗</a>
+  </section>
+
+  <!-- LINHA DO TEMPO DUPLA SINCRONIZADA (MUNDO + BRASIL) -->
+  <footer class="timeline-dock">
+    <div class="timeline-top-bar">
+      <div class="timeline-controls">
+        <button class="tl-btn" id="prevEventBtn" title="Recuar no Tempo">◀ Recuar</button>
+        <button class="tl-btn" id="playTimelineBtn" title="Reproduzir Linha do Tempo Sincronizada">▶ Auto</button>
+        <button class="tl-btn" id="nextEventBtn" title="Avançar no Tempo">Avançar ▶</button>
+      </div>
+      <div class="year-display-pill" id="syncYearDisplay">Época: 3100 a.C. — 2022 d.C.</div>
+      <div style="font-size: 0.74rem; color: #94a3b8;">Clique nos cartões laterais para alternar foco</div>
+    </div>
+
+    <div class="tracks-container">
+      <!-- Trilha 1: Mundo -->
+      <div class="track-row">
+        <div class="track-label world-lbl">🌐 MUNDO</div>
+        <div class="track-slider-box">
+          <input type="range" id="worldSlider" class="dual-slider" min="0" max="1000" value="0" step="1" />
+        </div>
+        <div class="track-event-preview world-prev" id="worldPreview" title="Clique para focar no evento mundial">
+          <strong>3100 a.C.:</strong> Unificação do Egito
+        </div>
+      </div>
+
+      <!-- Trilha 2: Brasil -->
+      <div class="track-row">
+        <div class="track-label brazil-lbl">🇧🇷 BRASIL</div>
+        <div class="track-slider-box">
+          <input type="range" id="brazilSlider" class="dual-slider" min="0" max="1000" value="0" step="1" />
+        </div>
+        <div class="track-event-preview brazil-prev" id="brazilPreview" title="Clique para focar no evento do Brasil">
+          <strong>c. 10000 a.C.:</strong> Povos Sambaquieiros e Pré-Cabralinos
+        </div>
+      </div>
+    </div>
+  </footer>
+
+  <script>
+    // Acervo unificado: Eventos Mundiais (isBrazil: false) + História do Brasil (isBrazil: true)
+    const historicalEvents = [
+      // --- PRÉ-HISTÓRIA / ANTIGUIDADE ---
+      { isBrazil: true, yearNum: -9500, yearLabel: "c. 9500 a.C.", name: "c. 9500 a.C. - Homem de Lagoa Santa (Minas Gerais)", era: "Brasil Pré-Cabralino", continent: "América do Sul", lat: -19.6272, lng: -43.8903, desc: "Vestígios arqueológicos dos primeiros habitantes do território brasileiro, incluindo o fóssil de Luzia.", wikiQuery: "Luzia (fóssil)" },
+      { isBrazil: false, yearNum: -3100, yearLabel: "3100 a.C.", name: "c. 3100 a.C. - Unificação do Alto e Baixo Egito (Mênfis)", era: "Idade Antiga", continent: "África", lat: 29.8447, lng: 31.2508, desc: "O faraó Narmer (Menés) unifica o Egito e funda a primeira dinastia em Mênfis.", wikiQuery: "Narmer" },
+      { isBrazil: false, yearNum: -2560, yearLabel: "2560 a.C.", name: "c. 2560 a.C. - Construção da Grande Pirâmide de Gizé", era: "Idade Antiga", continent: "África", lat: 29.9792, lng: 31.1342, desc: "Ergimento do monumento funerário do faraó Quéops no Egito, uma das Sete Maravilhas do Mundo Antigo.", wikiQuery: "Grande Pirâmide de Gizé" },
+      { isBrazil: true, yearNum: -2500, yearLabel: "c. 2500 a.C.", name: "c. 2500 a.C. - Cultura dos Sambaquis no Litoral (Santa Catarina)", era: "Brasil Pré-Cabralino", continent: "América do Sul", lat: -28.4817, lng: -48.7789, desc: "Construção de monumentais montes de conchas e sítios funerários pelos povos sambaquieiros na costa brasileira.", wikiQuery: "Sambaqui" },
+      { isBrazil: false, yearNum: -1754, yearLabel: "1754 a.C.", name: "c. 1754 a.C. - Código de Hamurabi (Babilônia)", era: "Idade Antiga", continent: "Ásia", lat: 32.5364, lng: 44.4208, desc: "Promulgação de um dos conjuntos de leis escritas mais antigos da humanidade na Mesopotâmia.", wikiQuery: "Código de Hamurabi" },
+      { isBrazil: false, yearNum: -776, yearLabel: "776 a.C.", name: "776 a.C. - Primeiros Jogos Olímpicos da Antiguidade (Olímpia)", era: "Idade Antiga", continent: "Europa", lat: 37.6386, lng: 21.6300, desc: "Início da tradição esportiva e religiosa pan-helênica na Grécia Antiga.", wikiQuery: "Jogos Olímpicos da Antiguidade" },
+      { isBrazil: false, yearNum: -490, yearLabel: "490 a.C.", name: "490 a.C. - Batalha de Maratona", era: "Idade Antiga", continent: "Europa", lat: 38.1181, lng: 23.9783, desc: "Vitória decisiva dos atenienses sobre o Império Persa nas Guerras Médicas.", wikiQuery: "Batalha de Maratona" },
+      { isBrazil: false, yearNum: -221, yearLabel: "221 a.C.", name: "221 a.C. - Unificação da China e Grande Muralha", era: "Idade Antiga", continent: "Ásia", lat: 34.3450, lng: 108.9398, desc: "Qin Shi Huang torna-se o primeiro imperador da China unificada.", wikiQuery: "Qin Shi Huang" },
+      { isBrazil: false, yearNum: -44, yearLabel: "44 a.C.", name: "44 a.C. - Assassinato de Júlio César (Roma)", era: "Idade Antiga", continent: "Europa", lat: 41.8955, lng: 12.4768, desc: "Conspiração no Senado Romano que acelerou o fim da República Romana.", wikiQuery: "Assassinato de Júlio César" },
+      { isBrazil: false, yearNum: 79, yearLabel: "79 d.C.", name: "79 d.C. - Erupção do Vesúvio e Destruição de Pompeia", era: "Idade Antiga", continent: "Europa", lat: 40.7462, lng: 14.4848, desc: "Erupção vulcânica que soterrou e preservou a cidade romana de Pompeia, na Itália.", wikiQuery: "Pompeia" },
+
+      // --- IDADE MÉDIA ---
+      { isBrazil: true, yearNum: 400, yearLabel: "c. 400 d.C.", name: "c. 400 - Florescimento da Cultura Marajoara (Pará)", era: "Brasil Pré-Cabralino", continent: "América do Sul", lat: -0.9833, lng: -49.5833, desc: "Desenvolvimento de sofisticada cerâmica policromada e sociedades complexas na Ilha de Marajó.", wikiQuery: "Cultura marajoara" },
+      { isBrazil: false, yearNum: 476, yearLabel: "476", name: "476 - Queda do Império Romano do Ocidente (Ravena)", era: "Idade Média", continent: "Europa", lat: 44.4184, lng: 12.2035, desc: "Deposição de Rômulo Augústulo por Odoacro, marcando tradicionalmente o fim da Antiguidade.", wikiQuery: "Queda do Império Romano do Ocidente" },
+      { isBrazil: false, yearNum: 622, yearLabel: "622", name: "622 - A Hégira (Meca para Medina)", era: "Idade Média", continent: "Ásia", lat: 24.4672, lng: 39.6111, desc: "Migração do profeta Maomé, evento fundador do calendário islâmico.", wikiQuery: "Hégira" },
+      { isBrazil: true, yearNum: 1000, yearLabel: "c. 1000", name: "c. 1000 - Expansão dos Povos Tupi-Guarani pelo Litoral", era: "Brasil Pré-Cabralino", continent: "América do Sul", lat: -12.9714, lng: -38.5014, desc: "Migração e consolidação de grandes aldeias Tupi ao longo de quase toda a costa atlântica brasileira.", wikiQuery: "Povos tupis" },
+      { isBrazil: false, yearNum: 1066, yearLabel: "1066", name: "1066 - Batalha de Hastings", era: "Idade Média", continent: "Europa", lat: 50.9119, lng: 0.4875, desc: "Conquista normanda da Inglaterra liderada por Guilherme, o Conquistador.", wikiQuery: "Batalha de Hastings" },
+      { isBrazil: false, yearNum: 1215, yearLabel: "1215", name: "1215 - Assinatura da Magna Carta (Runnymede)", era: "Idade Média", continent: "Europa", lat: 51.4425, lng: -0.5639, desc: "Documento assinado pelo rei João da Inglaterra limitando o poder monárquico.", wikiQuery: "Magna Carta" },
+      { isBrazil: false, yearNum: 1453, yearLabel: "1453", name: "1453 - Queda de Constantinopla", era: "Idade Média", continent: "Europa", lat: 41.0082, lng: 28.9784, desc: "Tomada da capital bizantina pelo Império Otomano, marcando o fim da Idade Média.", wikiQuery: "Queda de Constantinopla" },
+
+      // --- IDADE MODERNA ---
+      { isBrazil: false, yearNum: 1492, yearLabel: "1492", name: "1492 - Chegada de Cristóvão Colombo à América", era: "Idade Moderna", continent: "América do Norte", lat: 24.0500, lng: -74.5333, desc: "Desembarque da expedição espanhola nas Bahamas.", wikiQuery: "Descoberta da América" },
+      { isBrazil: true, yearNum: 1494, yearLabel: "1494", name: "1494 - Tratado de Tordesilhas (Limite do Território Brasileiro)", era: "Brasil Colônia", continent: "América do Sul", lat: -1.4558, lng: -48.4902, desc: "Meridiano que dividiu as terras da América do Sul entre Portugal e Espanha antes mesmo de 1500.", wikiQuery: "Tratado de Tordesilhas" },
+      { isBrazil: true, yearNum: 1500, yearLabel: "1500", name: "1500 - Chegada dos Portugueses ao Brasil (Porto Seguro)", era: "Brasil Colônia", continent: "América do Sul", lat: -16.4435, lng: -39.0647, desc: "Desembarque da esquadra de Pedro Álvares Cabral no litoral sul da Bahia.", wikiQuery: "Descoberta do Brasil" },
+      { isBrazil: false, yearNum: 1517, yearLabel: "1517", name: "1517 - Início da Reforma Protestante (Wittenberg)", era: "Idade Moderna", continent: "Europa", lat: 51.8664, lng: 12.6381, desc: "Publicação das 95 Teses de Martinho Lutero na Alemanha.", wikiQuery: "Reforma Protestante" },
+      { isBrazil: true, yearNum: 1532, yearLabel: "1532", name: "1532 - Fundação de São Vicente (Primeira Vila do Brasil)", era: "Brasil Colônia", continent: "América do Sul", lat: -23.9631, lng: -46.3919, desc: "Martim Afonso de Sousa funda a primeira vila oficial e inicia o cultivo sistemático da cana-de-açúcar.", wikiQuery: "São Vicente (São Paulo)" },
+      { isBrazil: true, yearNum: 1549, yearLabel: "1549", name: "1549 - Fundação de Salvador e Governo-Geral", era: "Brasil Colônia", continent: "América do Sul", lat: -12.9718, lng: -38.5011, desc: "Tomé de Sousa instala a primeira capital do Brasil para centralizar a administração colonial.", wikiQuery: "Governo-Geral" },
+      { isBrazil: true, yearNum: 1630, yearLabel: "1630", name: "1630 - Invasões Holandesas em Pernambuco (Recife)", era: "Brasil Colônia", continent: "América do Sul", lat: -8.0476, lng: -34.8770, desc: "Companhia das Índias Ocidentais ocupa o Nordeste açucareiro, período marcado pelo governo de Maurício de Nassau.", wikiQuery: "Invasões holandesas no Brasil" },
+      { isBrazil: false, yearNum: 1687, yearLabel: "1687", name: "1687 - Publicação dos Principia de Isaac Newton (Londres)", era: "Idade Moderna", continent: "Europa", lat: 51.5074, lng: -0.1278, desc: "Formulação das leis do movimento e da gravitação universal, marco da Revolução Científica.", wikiQuery: "Philosophiae Naturalis Principia Mathematica" },
+      { isBrazil: true, yearNum: 1694, yearLabel: "1694", name: "1694 - Resistência e Queda do Quilombo dos Palmares (Alagoas)", era: "Brasil Colônia", continent: "América do Sul", lat: -9.1658, lng: -36.0289, desc: "Símbolo máximo da resistência à escravidão liderado por Zumbi dos Palmares na Serra da Barriga.", wikiQuery: "Quilombo dos Palmares" },
+      { isBrazil: true, yearNum: 1695, yearLabel: "1695", name: "1695 - Descoberta do Ouro em Minas Gerais (Ouro Preto)", era: "Brasil Colônia", continent: "América do Sul", lat: -20.3855, lng: -43.5036, desc: "Início do Ciclo do Ouro, provocando intensa migração e deslocando o eixo econômico para o Sudeste.", wikiQuery: "Ciclo do ouro" },
+      { isBrazil: false, yearNum: 1776, yearLabel: "1776", name: "1776 - Declaração de Independência dos EUA (Filadélfia)", era: "Idade Moderna", continent: "América do Norte", lat: 39.9489, lng: -75.1500, desc: "Adoção da declaração de independência das Treze Colônias.", wikiQuery: "Declaração da Independência dos Estados Unidos" },
+      { isBrazil: false, yearNum: 1788, yearLabel: "1788", name: "1788 - Chegada da Primeira Frota Britânica (Sydney)", era: "Idade Moderna", continent: "Oceania", lat: -33.8568, lng: 151.2153, desc: "Primeiro assentamento europeu permanente na Austrália.", wikiQuery: "Primeira Frota" },
+      { isBrazil: false, yearNum: 1789, yearLabel: "1789", name: "1789 - Queda da Bastilha (Revolução Francesa)", era: "Idade Moderna", continent: "Europa", lat: 48.8533, lng: 2.3692, desc: "Tomada da prisão-fortaleza em Paris que simbolizou o início da Revolução Francesa.", wikiQuery: "Tomada da Bastilha" },
+      { isBrazil: true, yearNum: 1789, yearLabel: "1789", name: "1789 - Inconfidência Mineira (Vila Rica / Ouro Preto)", era: "Brasil Colônia", continent: "América do Sul", lat: -20.3855, lng: -43.5036, desc: "Movimento emancipacionista inspirado no Iluminismo e na independência dos EUA, tendo Tiradentes como mártir.", wikiQuery: "Inconfidência Mineira" },
+
+      // --- IDADE CONTEMPORÂNEA ---
+      { isBrazil: true, yearNum: 1808, yearLabel: "1808", name: "1808 - Chegada da Família Real Portuguesa ao Rio de Janeiro", era: "Período Joanino", continent: "América do Sul", lat: -22.9068, lng: -43.1729, desc: "Fugindo das tropas de Napoleão, D. João VI transfere a corte para o Brasil e abre os portos.", wikiQuery: "Transferência da corte portuguesa para o Brasil" },
+      { isBrazil: false, yearNum: 1815, yearLabel: "1815", name: "1815 - Batalha de Waterloo (Derrota de Napoleão)", era: "Idade Contemporânea", continent: "Europa", lat: 50.6806, lng: 4.4122, desc: "Derrota definitiva de Napoleão Bonaparte pelas forças coalizadas na Bélgica.", wikiQuery: "Batalha de Waterloo" },
+      { isBrazil: true, yearNum: 1822, yearLabel: "1822", name: "1822 - Independência do Brasil (Grito do Ipiranga, SP)", era: "Brasil Império", continent: "América do Sul", lat: -23.5855, lng: -46.6096, desc: "Proclamação da Independência por Dom Pedro I às margens do Riacho do Ipiranga.", wikiQuery: "Independência do Brasil" },
+      { isBrazil: true, yearNum: 1835, yearLabel: "1835", name: "1835 - Início da Revolução Farroupilha (Porto Alegre, RS)", era: "Brasil Império", continent: "América do Sul", lat: -30.0488, lng: -51.2144, desc: "Combate da Ponte da Azenha inicia a mais longa guerra civil regional da história do Brasil (1835–1845).", wikiQuery: "Guerra dos Farrapos" },
+      { isBrazil: false, yearNum: 1868, yearLabel: "1868", name: "1868 - Restauração Meiji (Tóquio, Japão)", era: "Idade Contemporânea", continent: "Ásia", lat: 35.6852, lng: 139.7528, desc: "Modernização e abertura do Japão, encerrando o período feudal do Xogunato Tokugawa.", wikiQuery: "Restauração Meiji" },
+      { isBrazil: true, yearNum: 1888, yearLabel: "1888", name: "1888 - Assinatura da Lei Áurea (Rio de Janeiro)", era: "Brasil Império", continent: "América do Sul", lat: -22.9035, lng: -43.1758, desc: "A Princesa Isabel assina a lei que aboliu oficialmente a escravidão no Brasil.", wikiQuery: "Lei Áurea" },
+      { isBrazil: true, yearNum: 1889, yearLabel: "1889", name: "1889 - Proclamação da República (Rio de Janeiro)", era: "República Velha", continent: "América do Sul", lat: -22.9064, lng: -43.1887, desc: "Marechal Deodoro da Fonseca proclama a República, encerrando o período imperial de D. Pedro II.", wikiQuery: "Proclamação da República do Brasil" },
+      { isBrazil: false, yearNum: 1914, yearLabel: "1914", name: "1914 - Início da Primeira Guerra Mundial (Sarajevo)", era: "Idade Contemporânea", continent: "Europa", lat: 43.8578, lng: 18.4289, desc: "Assassinato do arquiduque Francisco Ferdinando, estopim do conflito global.", wikiQuery: "Atentado de Sarajevo" },
+      { isBrazil: false, yearNum: 1917, yearLabel: "1917", name: "1917 - Revolução Russa (São Petersburgo)", era: "Idade Contemporânea", continent: "Europa", lat: 59.9398, lng: 30.3139, desc: "Tomada do Palácio de Inverno pelos bolcheviques, levando à criação da União Soviética.", wikiQuery: "Revolução Russa de 1917" },
+      { isBrazil: true, yearNum: 1922, yearLabel: "1922", name: "1922 - Semana de Arte Moderna (São Paulo)", era: "República Velha", continent: "América do Sul", lat: -23.5453, lng: -46.6386, desc: "Evento no Theatro Municipal que renovou as artes, a literatura e a identidade cultural brasileira.", wikiQuery: "Semana de Arte Moderna" },
+      { isBrazil: false, yearNum: 1929, yearLabel: "1929", name: "1929 - Quebra da Bolsa de Nova York (Crise de 1929)", era: "Idade Contemporânea", continent: "América do Norte", lat: 40.7069, lng: -74.0113, desc: "Colapso financeiro em Wall Street que desencadeou a Grande Depressão mundial e derrubou o preço do café.", wikiQuery: "Crise de 1929" },
+      { isBrazil: true, yearNum: 1930, yearLabel: "1930", name: "1930 - Revolução de 1930 e Era Vargas", era: "Era Vargas", continent: "América do Sul", lat: -30.0346, lng: -51.2177, desc: "Movimento liderado por Getúlio Vargas a partir do Rio Grande do Sul encerra a República Velha.", wikiQuery: "Revolução de 1930" },
+      { isBrazil: false, yearNum: 1944, yearLabel: "1944", name: "1944 - Desembarque do Dia D (Normandia)", era: "Idade Contemporânea", continent: "Europa", lat: 49.3697, lng: -0.8883, desc: "Invasão aliada na Europa Ocidental durante a Segunda Guerra Mundial (que também contou com a FEB brasileira na Itália).", wikiQuery: "Desembarques da Normandia" },
+      { isBrazil: false, yearNum: 1945, yearLabel: "1945", name: "1945 - Bombardeio Atômico de Hiroshima", era: "Idade Contemporânea", continent: "Ásia", lat: 34.3955, lng: 132.4547, desc: "Primeiro uso de arma nuclear em guerra, acelerando o fim da Segunda Guerra Mundial.", wikiQuery: "Bombardeamentos atômicos de Hiroshima e Nagasaki" },
+      { isBrazil: true, yearNum: 1960, yearLabel: "1960", name: "1960 - Inauguração de Brasília", era: "República Populista", continent: "América do Sul", lat: -15.7998, lng: -47.8611, desc: "Transferência da capital federal para o Planalto Central, projetada por Lúcio Costa e Oscar Niemeyer.", wikiQuery: "Brasília" },
+      { isBrazil: true, yearNum: 1964, yearLabel: "1964", name: "1964 - Golpe Militar de 1964", era: "Regime Militar", continent: "América do Sul", lat: -15.7998, lng: -47.8611, desc: "Deposição do presidente João Goulart e início de 21 anos de regime militar no Brasil.", wikiQuery: "Golpe de Estado no Brasil em 1964" },
+      { isBrazil: false, yearNum: 1969, yearLabel: "1969", name: "1969 - Lançamento da Apollo 11 (Chegada à Lua)", era: "Idade Contemporânea", continent: "América do Norte", lat: 28.6080, lng: -80.6041, desc: "Missão espacial norte-americana que levou os primeiros seres humanos à superfície lunar.", wikiQuery: "Apollo 11" },
+      { isBrazil: true, yearNum: 1988, yearLabel: "1988", name: "1988 - Promulgação da Constituição Cidadã (Brasília)", era: "Nova República", continent: "América do Sul", lat: -15.7997, lng: -47.8645, desc: "Consolidação da redemocratização brasileira sob a presidência de Ulysses Guimarães na Assembleia Constituinte.", wikiQuery: "Constituição brasileira de 1988" },
+      { isBrazil: false, yearNum: 1989, yearLabel: "1989", name: "1989 - Queda do Muro de Berlim", era: "Idade Contemporânea", continent: "Europa", lat: 52.5163, lng: 13.3777, desc: "Abertura da barreira que dividia Berlim e simbolizava a Guerra Fria.", wikiQuery: "Queda do Muro de Berlim" },
+      { isBrazil: true, yearNum: 1994, yearLabel: "1994", name: "1994 - Implantação do Plano Real", era: "Nova República", continent: "América do Sul", lat: -15.7942, lng: -47.8822, desc: "Estabilização econômica que controlou a hiperinflação no Brasil com a criação da nova moeda.", wikiQuery: "Plano Real" },
+      { isBrazil: false, yearNum: 1994, yearLabel: "1994", name: "1994 - Fim do Apartheid e Eleição de Nelson Mandela", era: "Idade Contemporânea", continent: "África", lat: -25.7402, lng: 28.2120, desc: "Posse de Nelson Mandela como primeiro presidente negro da África do Sul em Pretória.", wikiQuery: "Nelson Mandela" },
+      { isBrazil: false, yearNum: 2011, yearLabel: "2011", name: "2011 - Primavera Árabe na Praça Tahrir (Cairo)", era: "Idade Contemporânea", continent: "África", lat: 30.0444, lng: 31.2357, desc: "Onda de protestos pró-democracia no Oriente Médio e Norte da África.", wikiQuery: "Primavera Árabe" }
+    ].sort((a, b) => a.yearNum - b.yearNum);
+
+    const worldEvents = historicalEvents.filter(e => !e.isBrazil);
+    const brazilEvents = historicalEvents.filter(e => e.isBrazil);
+
+    let activeFilter = "Todos";
+    let searchTerm = "";
+    let selectedEvent = null;
+    let currentTimelineYear = worldEvents[0].yearNum;
+    let autoPlayInterval = null;
+
+    // Inicializa o Globo 3D Realista
+    const world = Globe()(document.getElementById('globeViz'))
+      .globeImageUrl('https://unpkg.com/three-globe/example/img/earth-blue-marble.jpg')
+      .bumpImageUrl('https://unpkg.com/three-globe/example/img/earth-topology.png')
+      .backgroundImageUrl('https://unpkg.com/three-globe/example/img/night-sky.png')
+      .showAtmosphere(true)
+      .atmosphereColor('#38bdf8')
+      .atmosphereAltitude(0.22)
+      .pointLat('lat')
+      .pointLng('lng')
+      .pointColor(d => {
+        if (d === selectedEvent) return '#facc15';
+        return d.isBrazil ? '#22c55e' : '#38bdf8';
+      })
+      .pointAltitude(d => d === selectedEvent ? 0.085 : 0.03)
+      .pointRadius(d => d === selectedEvent ? 0.72 : 0.46)
+      .pointsMerge(false)
+      .pointLabel(d => `
+        <div style="background: rgba(15,23,42,0.94); color: #fff; padding: 8px 12px; border-radius: 8px; border: 1px solid ${d.isBrazil ? '#22c55e' : '#38bdf8'}; font-size: 13px; max-width: 250px;">
+          <strong style="color:${d.isBrazil ? '#4ade80' : '#38bdf8'};">${d.isBrazil ? '🇧🇷 BRASIL' : '🌐 MUNDO'} • ${d.yearLabel}</strong><br/>
+          <span>${d.name}</span>
+        </div>
+      `)
+      .onPointClick(event => {
+        stopAutoPlay();
+        selectEvent(event);
+      });
+
+    world
+      .ringsData(historicalEvents)
+      .ringLat('lat')
+      .ringLng('lng')
+      .ringColor(d => t => {
+        if (d === selectedEvent) return `rgba(250, 204, 21, ${1 - t})`;
+        return d.isBrazil ? `rgba(34, 197, 94, ${1 - t})` : `rgba(56, 189, 248, ${1 - t})`;
+      })
+      .ringMaxRadius(d => d === selectedEvent ? 3.6 : 2.1)
+      .ringPropagationSpeed(1.5)
+      .ringRepeatPeriod(1300);
+
+    const controls = world.controls();
+    controls.autoRotate = true;
+    controls.autoRotateSpeed = 0.42;
+    controls.enableDamping = true;
+
+    controls.addEventListener('change', () => {
+      const dist = world.camera().position.length();
+      const zoomVal = Math.max(1.0, Math.min(16.0, (450 / dist))).toFixed(1);
+      document.getElementById('zoomLevel').textContent = zoomVal;
+    });
+
+    // Converte ano real (-9500 a 2011) para posição 0..1000 do slider com escala não-linear (dá espaço confortável para os séculos recentes)
+    function yearToSliderVal(year) {
+      if (year <= 1500) {
+        // Mapeia -9500..1500 para 0..350
+        const norm = (year - (-9500)) / (1500 - (-9500));
+        return Math.round(Math.max(0, Math.min(350, norm * 350)));
+      } else {
+        // Mapeia 1500..2011 para 350..1000
+        const norm = (year - 1500) / (2011 - 1500);
+        return Math.round(350 + Math.max(0, Math.min(650, norm * 650)));
+      }
+    }
+
+    function sliderValToYear(val) {
+      if (val <= 350) {
+        return Math.round(-9500 + (val / 350) * (1500 - (-9500)));
+      } else {
+        return Math.round(1500 + ((val - 350) / 650) * (2011 - 1500));
+      }
+    }
+
+    // Encontra o evento mais próximo (ou contemporâneo) de um determinado ano em uma lista
+    function findClosestEvent(list, targetYear) {
+      let best = list[0];
+      let minDiff = Math.abs(list[0].yearNum - targetYear);
+      for (let i = 1; i < list.length; i++) {
+        const diff = Math.abs(list[i].yearNum - targetYear);
+        if (diff < minDiff) {
+          minDiff = diff;
+          best = list[i];
+        }
+      }
+      return best;
+    }
+
+    // Atualiza ambas as trilhas da linha do tempo (Mundo e Brasil) simultaneamente
+    function syncDualTimeline(targetYear, activeTrackSource) {
+      currentTimelineYear = targetYear;
+      const sliderPos = yearToSliderVal(targetYear);
+
+      const wSlider = document.getElementById('worldSlider');
+      const bSlider = document.getElementById('brazilSlider');
+      wSlider.value = sliderPos;
+      bSlider.value = sliderPos;
+
+      const closestWorld = findClosestEvent(worldEvents, targetYear);
+      const closestBrazil = findClosestEvent(brazilEvents, targetYear);
+
+      const yearFormatted = targetYear < 0 ? `${Math.abs(targetYear)} a.C.` : `${targetYear} d.C.`;
+      document.getElementById('syncYearDisplay').textContent = `Período Explorado: ~ ${yearFormatted}`;
+
+      const wPrev = document.getElementById('worldPreview');
+      const bPrev = document.getElementById('brazilPreview');
+
+      wPrev.innerHTML = `<strong>${closestWorld.yearLabel}:</strong> ${closestWorld.name.replace(/^.*?-\s*/, '')}`;
+      bPrev.innerHTML = `<strong>${closestBrazil.yearLabel}:</strong> ${closestBrazil.name.replace(/^.*?-\s*/, '')}`;
+
+      wPrev.onclick = () => { stopAutoPlay(); selectEvent(closestWorld); };
+      bPrev.onclick = () => { stopAutoPlay(); selectEvent(closestBrazil); };
+
+      if (activeTrackSource === 'world') {
+        selectEvent(closestWorld, false);
+      } else if (activeTrackSource === 'brazil') {
+        selectEvent(closestBrazil, false);
+      }
+    }
+
+    // Renderiza lista lateral e pontos no globo
+    function renderEvents() {
+      const filtered = historicalEvents.filter(ev => {
+        const matchesFilter =
+          activeFilter === "Todos" ||
+          (activeFilter === "Brasil" && ev.isBrazil) ||
+          ev.continent === activeFilter;
+        const matchesSearch =
+          ev.name.toLowerCase().includes(searchTerm) ||
+          ev.desc.toLowerCase().includes(searchTerm) ||
+          ev.era.toLowerCase().includes(searchTerm);
+        return matchesFilter && matchesSearch;
+      });
+
+      world.pointsData(filtered);
+      world.ringsData(filtered);
+
+      const listEl = document.getElementById('eventList');
+      listEl.innerHTML = "";
+
+      filtered.forEach(ev => {
+        const div = document.createElement('div');
+        div.className = 'event-item' + (ev.isBrazil ? ' is-brazil' : '') + (selectedEvent === ev ? ' selected' : '');
+        div.innerHTML = `
+          <div class="event-era">${ev.isBrazil ? '🇧🇷 BRASIL' : '🌐 MUNDO'} • ${ev.era}</div>
+          <div class="event-title">${ev.name}</div>
+          <div class="event-meta">📍 ${ev.continent} (${ev.lat.toFixed(1)}°, ${ev.lng.toFixed(1)}°)</div>
+        `;
+        div.onclick = () => {
+          stopAutoPlay();
+          selectEvent(ev, true);
+        };
+        listEl.appendChild(div);
+        if (selectedEvent === ev) {
+          div.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        }
+      });
+    }
+
+    // Seleciona um evento, voa até ele e busca dados públicos + foto na Wikipédia PT
+    async function selectEvent(ev, shouldSyncTimeline = true) {
+      if (!ev) return;
+      selectedEvent = ev;
+      controls.autoRotate = false;
+      renderEvents();
+
+      if (shouldSyncTimeline) {
+        syncDualTimeline(ev.yearNum, null);
+      }
+
+      world.pointOfView({ lat: ev.lat, lng: ev.lng, altitude: 1.15 }, 1050);
+
+      const card = document.getElementById('detailCard');
+      const imgEl = document.getElementById('detailImg');
+      const badgeEl = document.getElementById('detailBadge');
+      const titleEl = document.getElementById('detailTitle');
+      const coordsEl = document.getElementById('detailCoords');
+      const descEl = document.getElementById('detailDesc');
+      const wikiEl = document.getElementById('wikiContent');
+      const linkEl = document.getElementById('wikiLink');
+
+      card.classList.add('visible');
+      if (ev.isBrazil) {
+        card.classList.add('brazil-mode');
+      } else {
+        card.classList.remove('brazil-mode');
+      }
+
+      badgeEl.textContent = `${ev.isBrazil ? '🇧🇷 BRASIL' : '🌐 MUNDO'} • ${ev.yearLabel} • ${ev.era}`;
+      titleEl.textContent = ev.name;
+      coordsEl.textContent = `Coordenadas: ${ev.lat.toFixed(4)}°, ${ev.lng.toFixed(4)}° (${ev.continent})`;
+      descEl.textContent = ev.desc || "";
+      imgEl.style.display = "none";
+      linkEl.style.display = "none";
+      wikiEl.innerHTML = "⏳ Consultando acervo público da Wikipédia em português...";
+
+      const cleanQuery = ev.wikiQuery || ev.name.replace(/^.*?-\s*/, '').replace(/\(.*?\)/g, '').trim();
+
+      try {
+        const searchUrl = `https://pt.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(cleanQuery)}&format=json&origin=*`;
+        const searchRes = await fetch(searchUrl);
+        const searchData = await searchRes.json();
+
+        if (searchData.query && searchData.query.search.length > 0) {
+          const pageTitle = searchData.query.search[0].title;
+          const summaryUrl = `https://pt.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(pageTitle)}`;
+          const sumRes = await fetch(summaryUrl);
+          const sumData = await sumRes.json();
+
+          if (sumData.thumbnail && sumData.thumbnail.source) {
+            imgEl.src = sumData.thumbnail.source;
+            imgEl.style.display = "block";
+          }
+
+          wikiEl.innerHTML = `<strong>Wikipédia (${sumData.title}):</strong><br/>${sumData.extract || "Resumo indisponível."}`;
+          if (sumData.content_urls && sumData.content_urls.desktop) {
+            linkEl.href = sumData.content_urls.desktop.page;
+            linkEl.style.display = "inline-block";
+          }
+        } else {
+          wikiEl.textContent = "Nenhum artigo correspondente encontrado na Wikipédia em português para este termo.";
+        }
+      } catch (err) {
+        wikiEl.textContent = "Não foi possível carregar os dados externos no momento.";
+      }
+    }
+
+    // Eventos dos Sliders Duplos (Mundo e Brasil caminhando juntos)
+    document.getElementById('worldSlider').addEventListener('input', (e) => {
+      stopAutoPlay();
+      const targetYear = sliderValToYear(parseInt(e.target.value, 10));
+      syncDualTimeline(targetYear, 'world');
+    });
+
+    document.getElementById('brazilSlider').addEventListener('input', (e) => {
+      stopAutoPlay();
+      const targetYear = sliderValToYear(parseInt(e.target.value, 10));
+      syncDualTimeline(targetYear, 'brazil');
+    });
+
+    // Botões de Navegação Cronológica Unificada
+    document.getElementById('prevEventBtn').addEventListener('click', () => {
+      stopAutoPlay();
+      const currentIdx = selectedEvent ? historicalEvents.indexOf(selectedEvent) : 0;
+      const prevIdx = (currentIdx - 1 + historicalEvents.length) % historicalEvents.length;
+      selectEvent(historicalEvents[prevIdx], true);
+    });
+
+    document.getElementById('nextEventBtn').addEventListener('click', () => {
+      stopAutoPlay();
+      const currentIdx = selectedEvent ? historicalEvents.indexOf(selectedEvent) : -1;
+      const nextIdx = (currentIdx + 1) % historicalEvents.length;
+      selectEvent(historicalEvents[nextIdx], true);
+    });
+
+    function stopAutoPlay() {
+      if (autoPlayInterval) {
+        clearInterval(autoPlayInterval);
+        autoPlayInterval = null;
+        const playBtn = document.getElementById('playTimelineBtn');
+        playBtn.textContent = "▶ Auto";
+        playBtn.classList.remove('playing');
+      }
+    }
+
+    document.getElementById('playTimelineBtn').addEventListener('click', () => {
+      const playBtn = document.getElementById('playTimelineBtn');
+      if (autoPlayInterval) {
+        stopAutoPlay();
+        return;
+      }
+      playBtn.textContent = "⏸ Pausar";
+      playBtn.classList.add('playing');
+
+      let currentIdx = selectedEvent ? historicalEvents.indexOf(selectedEvent) : -1;
+      const stepNext = () => {
+        currentIdx = (currentIdx + 1) % historicalEvents.length;
+        selectEvent(historicalEvents[currentIdx], true);
+      };
+      stepNext();
+      autoPlayInterval = setInterval(stepNext, 4500);
+    });
+
+    // Filtros e Fechar Cartão
+    document.querySelectorAll('.filter-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        stopAutoPlay();
+        document.querySelectorAll('.filter-btn').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        activeFilter = btn.dataset.filter;
+        renderEvents();
+      });
+    });
+
+    document.getElementById('searchInput').addEventListener('input', e => {
+      stopAutoPlay();
+      searchTerm = e.target.value.toLowerCase();
+      renderEvents();
+    });
+
+    document.getElementById('closeDetail').addEventListener('click', () => {
+      stopAutoPlay();
+      document.getElementById('detailCard').classList.remove('visible');
+      selectedEvent = null;
+      controls.autoRotate = true;
+      renderEvents();
+    });
+
+    window.addEventListener('resize', () => {
+      world.width(window.innerWidth).height(window.innerHeight);
+    });
+
+    // Inicializa com visão sincronizada em 1500
+    renderEvents();
+    syncDualTimeline(1500, null);
+  </script>
+</body>
+</html>
